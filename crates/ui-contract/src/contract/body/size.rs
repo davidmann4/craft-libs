@@ -373,6 +373,9 @@ impl<'b> BodyHooks<'b> {
     /// the layer keeps the inset from the screen edge the host places it with. `env` is the env `ui`'s children are
     /// placed under.
     pub(super) fn mount_room(&self, props: &ContainerProps, (ui, env): (&Ui, &Env), id: Id, at: ShowAt, tokens: &UiTokens) -> Vec2 {
+        if std::env::var_os("CRAFT_DIAG_SQUEEZE").is_some() && props.end.is_some() {
+            eprintln!("DIAG mount: overlay {} fixed {} at {:?} flow {:?} avail {:?}", overlay_of(props).is_some(), self.fixed, match at { ShowAt::Flow => None, ShowAt::Rect(r) => Some(r) }, crate::layout::flow_room(ui, env), ui.available_size());
+        }
         match (overlay_of(props), self.fixed) {
             (Some(overlay), false) => {
                 let overlay = &overlay.opened_in(env);
