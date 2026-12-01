@@ -293,6 +293,9 @@ impl<'b> BodyHooks<'b> {
         let height = self.regions_size(props, Vec2::ZERO, header, column, end).y;
         let body = self.measured_body.unwrap_or(Vec2::ZERO);
         let across = self.room.x.min(ctx.content_rect().width());
+        if std::env::var_os("CRAFT_DIAG_SQUEEZE").is_some() {
+            eprintln!("DIAG squeeze: room {:?} header {header:?} end {end:?} column {column:?} row {row:?} frame {frame:?} height {height} body {body:?} across {across}", self.room);
+        }
         self.squeezed = column.y > 0.0
             && height + frame.y > self.room.y
             && row.is_none_or(|row| self.regions_size(props, body, header, row, end).x + frame.x <= across + 0.5);
