@@ -416,6 +416,9 @@ impl<P: Send + Sync> SplitGroups<P> {
 }
 
 impl<P: Clone + PartialEq + Hash + Send + Sync + 'static> EnvValue for SplitGroups<P> {
+    // The frames change at every resize step and divider move; the split area's body, which reads them, records them.
+    const KEYS_VIEWS: bool = false;
+
     fn root() -> Self {
         Self::empty()
     }
@@ -430,6 +433,9 @@ struct SplitDocks {
 }
 
 impl EnvValue for SplitDocks {
+    // As `SplitGroups`.
+    const KEYS_VIEWS: bool = false;
+
     fn root() -> Self {
         SplitDocks { edges: Arc::from(Vec::new()), rects: Arc::from(Vec::new()) }
     }

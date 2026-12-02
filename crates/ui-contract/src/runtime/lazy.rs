@@ -640,7 +640,15 @@ pub(crate) struct Replay {
 /// - no framework input its run read outside its props has moved (`runtime::inputs`), the scroll view a nested `Lazy`
 ///   child of it decided by is the same (moved with it, `moved`), no command waits for a command scope instance of
 ///   it, and no close waits for a layer it shows.
-pub(crate) fn settled(ctx: &Context, owner: Option<Id>, id: Id, call: Call, view: Option<View>, key: Key, moving: &[Id]) -> Option<Replay> {
+pub(crate) fn settled(
+    ctx: &Context,
+    owner: Option<Id>,
+    id: Id,
+    (call, values): (Call, &crate::runtime::env::AppValues),
+    view: Option<View>,
+    key: Key,
+    moving: &[Id],
+) -> Option<Replay> {
     let (place, sizing, flow) = match call {
         Call::Real(place) => (Some(place), None, place.flow),
         Call::Measuring { room, flow } => (None, room, flow),
@@ -667,6 +675,7 @@ pub(crate) fn settled(ctx: &Context, owner: Option<Id>, id: Id, call: Call, view
                     let edited = edited_since(edited.as_ref(), if settled.frame < frame { 0 } else { settled.edits });
                     (settled.frame < frame || settled.pass < pass_nr)
                         && settled.key == key
+                        && facts.values.iter().all(|read| read.holds(values))
                         && !settled.engaged
                         && !facts.blocked
                         && !facts.discards
@@ -786,9 +795,9 @@ fn pointer_reaches(ctx: &Context, settled: &Settled, rect: Rect, offset: Vec2) -
 
 /// Adds the last real run of the memoized view `id` to the running pass, in place of running it, at the place `shift`
 /// names (`settled`), and returns what its run returned, as the run left it: the caller moves it.
-pub(crate) fn replay_settled(ctx: &Context, id: Id, shift: &RecordShift) -> Option<Output> {
+pub(crate) fn replay_settled(ctx: &Context, id: Id, shift: &RecordShift, scope: &crate::runtime::env::AppValues) -> Option<Output> {
     let settled = with(ctx, |store, _, _| store.entries.get(&id).and_then(|entry| entry.settled.clone()))?;
-    replay::replay(ctx, &settled.record, shift);
+    replay::replay_in(ctx, &settled.record, shift, Some(scope));
     settled.output.clone()
 }
 

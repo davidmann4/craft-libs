@@ -75,6 +75,8 @@ pub(crate) struct EnvFacts {
     egui_cell: bool,
     /// The content version of the memoized view the body runs in (`Scoped::view_version`).
     view: Option<u128>,
+    /// The app values that key no view (`AppValues::tracked_hash`): the view version leaves them out.
+    values: u64,
 }
 
 impl EnvFacts {
@@ -97,6 +99,7 @@ impl EnvFacts {
             grid: env.grid,
             egui_cell: env.egui_cell,
             view: env.view_version,
+            values: env.values.tracked_hash(),
         }
     }
 }

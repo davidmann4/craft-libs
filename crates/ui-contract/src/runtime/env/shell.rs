@@ -442,6 +442,9 @@ impl crate::contract::MemoProps for ShellEntry {
 }
 
 impl EnvValue for ShellEntry {
+    // The shell's rects change at every resize step; the views that read the shell record it.
+    const KEYS_VIEWS: bool = false;
+
     fn root() -> Self {
         ShellEntry(None)
     }

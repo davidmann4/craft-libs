@@ -426,6 +426,37 @@ pub(crate) struct ScrollOwner {
 }
 
 impl Scoped {
+    /// The innermost app value of type `T`, else `T::root()`: the one read of app values. A value that keys no view is
+    /// noted in the records open around the read, so a replay of them waits for the same value (`lazy::settled`).
+    pub(crate) fn value<T: EnvValue>(&self) -> T {
+        if !T::KEYS_VIEWS {
+            let ty = std::any::TypeId::of::<T>();
+            let read = crate::runtime::replay::ValueRead { ty, hash: self.values.hash_of(ty), entry: self.values.entry_of(ty), part: None };
+            crate::runtime::replay::note_value(&self.ctx, read);
+        }
+        self.values.get::<T>()
+    }
+
+    /// The part `part` takes of the innermost app value of type `T`. For a value that keys no view, the records open
+    /// around the read note the part only, so a replay of them waits for the same part, not the same value: a
+    /// container that asks only whether its shell is embedded does not run when the shell's rects change.
+    pub(crate) fn value_part<T: EnvValue, R: std::hash::Hash + 'static>(&self, part: fn(&T) -> R) -> R {
+        let value = self.values.get::<T>();
+        let taken = part(&value);
+        if !T::KEYS_VIEWS {
+            let of = std::sync::Arc::new(move |values: &AppValues| part_hash(&part(&values.get::<T>())));
+            let ty = std::any::TypeId::of::<T>();
+            let read = crate::runtime::replay::ValueRead {
+                ty,
+                hash: part_hash(&taken),
+                entry: self.values.entry_of(ty),
+                part: Some(crate::runtime::replay::ValuePart { of, id: part as usize }),
+            };
+            crate::runtime::replay::note_value(&self.ctx, read);
+        }
+        taken
+    }
+
     /// How far from a handle, point or edge a press still takes it, in screen points: the theme's `size.hit.target`.
     pub fn hit_reach(&self) -> f32 {
         self.tokens.size.hit.target
@@ -897,7 +928,7 @@ impl Env {
 
     /// A clone of the innermost app value, else `T::root()`. Large values hold an `Arc`.
     pub fn get<T: EnvValue>(&self) -> T {
-        self.values.get::<T>()
+        self.value::<T>()
     }
 
     /// The inherited group only; layer-local fields start fresh where the capture is installed.
@@ -1069,4 +1100,11 @@ struct InstalledJobs(Option<Arc<dyn Jobs>>);
 /// `craft_host::default_jobs()`.
 pub(crate) fn install_jobs(ctx: &Context, jobs: Option<Arc<dyn Jobs>>) {
     memory::with::<InstalledJobs, _>(ctx, |installed| installed.0 = jobs);
+}
+
+/// The hash a read of a part of an app value records (`Scoped::value_part`).
+fn part_hash(part: &impl std::hash::Hash) -> u128 {
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    part.hash(&mut hasher);
+    u128::from(std::hash::Hasher::finish(&hasher))
 }

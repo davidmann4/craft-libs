@@ -90,7 +90,8 @@ fn answered_by_platform(ctx: &Context, viewport: ViewportId) -> bool {
 /// embedded shell (`ShellCx::region`): the shell fills a region of another window and never acts on that window, so a
 /// title bar in an app preview moves, frames and reports nothing.
 pub(super) fn os_window(props: &ContainerProps, ctx: &Context, id: Id, env: &EnvView<'_>) -> Option<ViewportId> {
-    let embedded = env.get::<ShellEntry>().0.is_some_and(|shell| shell.region().is_some());
+    // Only whether the shell is embedded: the shell's rects change at every resize step.
+    let embedded = env.value_part::<ShellEntry, bool>(|entry| entry.0.as_ref().is_some_and(|shell| shell.region().is_some()));
     match &props.mount {
         Mount::Viewport { spec, .. } if windows::mount_window(ctx, id, spec.as_ref()) => Some(viewports::viewport_id(id)),
         Mount::Window { .. } | Mount::Pane(_) | Mount::Inline if !embedded => Some(pass::current_viewport(ctx)),

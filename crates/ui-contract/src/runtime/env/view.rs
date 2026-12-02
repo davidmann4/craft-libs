@@ -143,7 +143,12 @@ impl<'a> EnvView<'a> {
 
     /// A clone of the innermost app value, else `T::root()`.
     pub fn get<T: EnvValue>(&self) -> T {
-        self.scoped.values.get::<T>()
+        self.scoped.value::<T>()
+    }
+
+    /// The part `part` takes of the innermost app value of type `T`, noted as that part only (`Scoped::value_part`).
+    pub(crate) fn value_part<T: EnvValue, R: std::hash::Hash + 'static>(&self, part: fn(&T) -> R) -> R {
+        self.scoped.value_part(part)
     }
 
     /// The word set `L` in the scope's language, built once per `Words`.

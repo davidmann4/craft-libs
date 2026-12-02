@@ -293,6 +293,82 @@ fn a_scope_change_around_a_view_runs_it() {
     }
 }
 
+/// An app value that keys no view, as a container's geometry: a view that reads it records it.
+#[derive(Clone, Copy, Debug, PartialEq, MemoProps)]
+struct Frame(u8);
+
+impl EnvValue for Frame {
+    const KEYS_VIEWS: bool = false;
+
+    fn root() -> Self {
+        Frame(0)
+    }
+}
+
+/// A view that reads no value; a view that shows the scope's `Frame`; and a view around a `ValueReader` view.
+#[derive(MemoProps)]
+struct NoRead;
+
+#[derive(MemoProps)]
+struct ValueReader;
+
+#[derive(MemoProps)]
+struct Outer;
+
+fn no_read(_: &mut NoRead, ui: &mut Ui) {
+    Button::new("No read").show(ui);
+}
+
+fn value_reader(_: &mut ValueReader, ui: &mut Ui) {
+    Button::new(format!("{:?}", Env::of(ui).view().get::<Frame>())).show(ui);
+}
+
+fn outer(_: &mut Outer, ui: &mut Ui) {
+    MemoView::new("reader-inside", ValueReader, value_reader).show(ui);
+}
+
+/// A value that keys no view runs only the views that read it when it changes, and a view around one of them, whose
+/// replay would show the inner view's old run; a view under the same scope that does not read it replays.
+#[trial]
+fn a_value_that_keys_no_view_runs_only_its_readers() {
+    let frame = Cell::new(Frame(1));
+    let mut show = |ui: &mut Ui| {
+        in_region(ui, region(0), |ui| {
+            with_env(
+                ui,
+                |set| {
+                    set.values.set(frame.get());
+                },
+                |ui| {
+                    MemoView::new("no-read", NoRead, no_read).show(ui);
+                    MemoView::new("reader", ValueReader, value_reader).show(ui);
+                },
+            )
+        });
+        in_region(ui, region(1), |ui| {
+            with_env(
+                ui,
+                |set| {
+                    set.values.set(frame.get());
+                },
+                |ui| MemoView::new("outer", Outer, outer).show(ui),
+            )
+        });
+    };
+    let mut frames = Frames::new();
+    frames.frame(vec![pointer_away()], &mut show);
+    frames.idle(SETTLE, &mut show);
+    assert_eq!(runs_of(&frames.ctx, "ValueReader"), [MemoRun::Replayed], "an unchanged value replays its reader");
+    assert_eq!(runs_of(&frames.ctx, "Outer"), [MemoRun::Replayed], "and the view around the other reader");
+    frame.set(Frame(2));
+    frames.frame(vec![], &mut show);
+    assert_eq!(runs_of(&frames.ctx, "NoRead"), [MemoRun::Replayed], "a view that does not read the value replays");
+    assert_eq!(runs_of(&frames.ctx, "ValueReader"), [MemoRun::Ran; 2], "the readers run, the one inside the outer view too");
+    assert_eq!(runs_of(&frames.ctx, "Outer"), [MemoRun::Ran], "the view around a reader runs");
+    frames.frame(vec![], &mut show);
+    assert_eq!(runs_of(&frames.ctx, "Outer"), [MemoRun::Replayed], "it settles on the new value");
+}
+
 thread_local! {
     static ROWS_RUNS: Cell<usize> = const { Cell::new(0) };
 }

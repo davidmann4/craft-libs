@@ -142,6 +142,53 @@ struct Open {
     /// The record is around a run of the replay audit (`runtime::audit`).
     #[cfg(feature = "testing")]
     audit: bool,
+    /// The app values of the scope the run is shown in, for a memoized view's: a read of a value that keys no view
+    /// counts only when it is this scope's (`note_value`). `None` counts every read.
+    scope: Option<crate::runtime::env::AppValues>,
+}
+
+/// A read of an app value that keys no view: its type, the hash read, which entry it came from (`AppValues::entry_of`,
+/// valid within the pass it was read in), and for a read of a part of the value the part (`Scoped::value_part`).
+#[derive(Clone)]
+pub(crate) struct ValueRead {
+    pub(crate) ty: std::any::TypeId,
+    pub(crate) hash: u128,
+    pub(crate) entry: usize,
+    pub(crate) part: Option<ValuePart>,
+}
+
+/// The part of an app value a read took: its hash in a set of values, and the address of the function that takes it,
+/// which tells two parts apart.
+#[derive(Clone)]
+pub(crate) struct ValuePart {
+    pub(crate) of: std::sync::Arc<dyn Fn(&crate::runtime::env::AppValues) -> u128 + Send + Sync>,
+    pub(crate) id: usize,
+}
+
+impl ValueRead {
+    /// Whether `values` holds what this read read.
+    pub(crate) fn holds(&self, values: &crate::runtime::env::AppValues) -> bool {
+        match &self.part {
+            Some(part) => (part.of)(values) == self.hash,
+            None => values.hash_of(self.ty) == self.hash,
+        }
+    }
+
+    fn same(&self, other: &ValueRead) -> bool {
+        self.ty == other.ty && self.hash == other.hash && self.part.as_ref().map(|part| part.id) == other.part.as_ref().map(|part| part.id)
+    }
+}
+
+impl std::fmt::Debug for ValueRead {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{:?}={:x}{}", self.ty, self.hash, if self.part.is_some() { " (part)" } else { "" })
+    }
+}
+
+impl PartialEq for ValueRead {
+    fn eq(&self, other: &ValueRead) -> bool {
+        self.same(other)
+    }
 }
 
 impl Open {
@@ -154,6 +201,7 @@ impl Open {
             egui: ctx.pass_mark(),
             facts: Facts { blocked: crate::runtime::access::scope::depth(ctx) > 0, ..Facts::default() },
             kept: true,
+            scope: None,
             #[cfg(feature = "testing")]
             audit: false,
         }
@@ -187,6 +235,10 @@ pub(crate) struct Facts {
     pub(crate) derived_keeps: Vec<egui::Id>,
     /// The framework inputs the run read outside its props (`runtime::inputs`).
     pub(crate) inputs: Inputs,
+    /// The app values that key no view (`EnvValue::KEYS_VIEWS` false) the run read from the scope it was shown in, each
+    /// with the hash it read: a replay needs the same values in its scope. A value a container inside the run set is the
+    /// run's own and is not listed.
+    pub(crate) values: Vec<ValueRead>,
     /// The command scope instances that registered in the run (`commands::register_instance`): a command queued for one
     /// is taken only by a run, so a replay waits until the queue holds none.
     pub(crate) instances: Vec<egui::Id>,
@@ -282,6 +334,11 @@ pub(crate) fn open(ctx: &Context) {
     push(ctx, Open::empty(ctx));
 }
 
+/// Opens a record around a run of a memoized view shown in a scope with the app values `scope`.
+pub(crate) fn open_view(ctx: &Context, scope: &crate::runtime::env::AppValues) {
+    push(ctx, Open { scope: Some(scope.clone()), ..Open::empty(ctx) });
+}
+
 /// Opens a record used only within its pass, around a measuring run of a measure-only child, which `close` ends: it
 /// keeps the places the run read by address too.
 pub(crate) fn open_in_pass(ctx: &Context) {
@@ -295,8 +352,8 @@ fn push(ctx: &Context, open: Open) {
 
 /// Opens a record around a run of the replay audit, which `close` ends as any other.
 #[cfg(feature = "testing")]
-pub(crate) fn open_audit(ctx: &Context) {
-    push(ctx, Open { audit: true, ..Open::empty(ctx) });
+pub(crate) fn open_audit(ctx: &Context, scope: &crate::runtime::env::AppValues) {
+    push(ctx, Open { audit: true, scope: Some(scope.clone()), ..Open::empty(ctx) });
 }
 
 /// Whether the running code is inside a run of the replay audit.
@@ -331,6 +388,8 @@ pub(crate) fn close(ctx: &Context, layer: Layer) -> Record {
             let kept = outer.kept;
             outer.facts.reads.extend(open.facts.reads.iter().copied().filter(|key| !kept || !matches!(key, BindKey::Place(..))));
             outer.facts.inputs.extend(open.facts.inputs);
+            let outer_scope = outer.scope.clone();
+            note_values(&mut outer.facts.values, outer_scope.as_ref(), &open.facts.values);
             outer.facts.instances.extend(open.facts.instances.iter().copied());
             outer.facts.overlays.extend(open.facts.overlays.iter().copied());
             outer.facts.layers.extend(open.facts.layers.iter().copied());
@@ -429,6 +488,9 @@ impl Record {
         if self.facts.owner_registrations != run.facts.owner_registrations {
             found.push(format!("memory owners: left {:?} / right {:?}", self.facts.owner_registrations, run.facts.owner_registrations));
         }
+        if self.facts.values != run.facts.values {
+            found.push(format!("values read: left {:?} / right {:?}", self.facts.values, run.facts.values));
+        }
         if self.facts.inputs != run.facts.inputs {
             let list = |inputs: Inputs| Input::ALL.into_iter().filter(|input| inputs.contains(*input)).collect::<Vec<_>>();
             found.push(format!("inputs: left {:?} / right {:?}", list(self.facts.inputs), list(run.facts.inputs)));
@@ -464,6 +526,12 @@ fn min_wake(a: Option<f64>, b: Option<f64>) -> Option<f64> {
 /// every journal entry move by the one shift (`Shift`). The focus transcript holds no place: a stop's place is its
 /// root widget's rect, which egui's records move.
 pub(crate) fn replay(ctx: &Context, record: &Record, shift: &RecordShift) {
+    replay_in(ctx, record, shift, None);
+}
+
+/// [`replay`], for a memoized view shown in a scope with the app values `scope`: the values its run read are noted as
+/// that scope holds them now.
+pub(crate) fn replay_in(ctx: &Context, record: &Record, shift: &RecordShift, scope: Option<&crate::runtime::env::AppValues>) {
     let owner_recording = journaling(ctx);
     if shift.is_none() {
         crate::runtime::memory::retain_owners(ctx, &record.owner_batch, &record.facts.owner_registrations);
@@ -503,6 +571,21 @@ pub(crate) fn replay(ctx: &Context, record: &Record, shift: &RecordShift) {
         facts.inputs.extend(record.facts.inputs);
         facts.wake = min_wake(facts.wake, record.facts.wake);
     });
+    for read in &record.facts.values {
+        note_value(ctx, ValueRead { entry: scope.map_or(read.entry, |scope| scope.entry_of(read.ty)), ..read.clone() });
+    }
+}
+
+/// Adds the reads `read` to `values`, each once, keeping only those of `scope`'s entries where a scope is given.
+fn note_values(values: &mut Vec<ValueRead>, scope: Option<&crate::runtime::env::AppValues>, read: &[ValueRead]) {
+    for one in read {
+        if scope.is_some_and(|scope| scope.entry_of(one.ty) != one.entry) {
+            continue;
+        }
+        if !values.iter().any(|kept| kept.same(one)) {
+            values.push(one.clone());
+        }
+    }
 }
 
 fn with_open(ctx: &Context, f: impl FnOnce(&mut Facts)) {
@@ -592,6 +675,18 @@ pub(crate) fn note_read(ctx: &Context, key: BindKey) {
                 && (!open.kept || !matches!(key, BindKey::Place(..)))
             {
                 open.facts.reads.insert(key);
+            }
+        });
+    }
+}
+
+/// Notes that the running code read an app value that keys no view (`ValueRead`).
+pub(crate) fn note_value(ctx: &Context, read: ValueRead) {
+    if any_open() && frame::running(ctx).is_some() {
+        pass_state::with::<Recorder, _>(ctx, |recorder| {
+            if let Some(open) = recorder.open.last_mut() {
+                let scope = open.scope.clone();
+                note_values(&mut open.facts.values, scope.as_ref(), &[read]);
             }
         });
     }

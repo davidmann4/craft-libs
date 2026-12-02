@@ -12,6 +12,11 @@ pub trait EnvValue: Clone + PartialEq + MemoProps + Send + Sync + 'static {
     /// A value that changes how components look is folded into the style key, so cached styles follow it.
     const AFFECTS_STYLE: bool = false;
 
+    /// Whether the value feeds the key of every memoized view under a scope that sets it. A value few views read and
+    /// that changes often (a container's geometry: every resize step) sets `false`: it is left out of the keys, and a
+    /// run that reads it (`Scoped::get`) records the value's hash, so only a view that read it runs when it changes.
+    const KEYS_VIEWS: bool = true;
+
     /// The value where nothing above sets one; computed at its first `get`, outside every hook.
     fn root() -> Self;
 
@@ -51,6 +56,10 @@ struct ValueEntries {
     style: HashMap<TypeId, u64>,
     /// The hash of every style-affecting value, independent of the order they were set in.
     style_hash: u64,
+    /// The hash of each value that keys no view (`EnvValue::KEYS_VIEWS` false), by type: what a run that read it records.
+    tracked: HashMap<TypeId, u128>,
+    /// The hash of every value that keys no view, independent of the order they were set in.
+    tracked_hash: u64,
 }
 
 impl ValueEntries {
@@ -64,7 +73,23 @@ impl ValueEntries {
                 hasher.finish()
             })
             .fold(0, u64::wrapping_add);
+        self.tracked_hash = self
+            .tracked
+            .iter()
+            .map(|(ty, hash)| {
+                let mut hasher = std::collections::hash_map::DefaultHasher::new();
+                (ty, hash).hash(&mut hasher);
+                hasher.finish()
+            })
+            .fold(0, u64::wrapping_add);
     }
+}
+
+/// The hash of `value` as a run that reads it records it: the same wherever it is read.
+fn tracked_hash_of<T: EnvValue>(value: &T) -> u128 {
+    let mut key = MemoKey::new();
+    value.key(&mut key);
+    key.finish()
 }
 
 impl AppValues {
@@ -80,6 +105,11 @@ impl AppValues {
             Some(hash) => entries.style.insert(TypeId::of::<T>(), hash),
             None => entries.style.remove(&TypeId::of::<T>()),
         };
+        if T::KEYS_VIEWS {
+            entries.tracked.remove(&TypeId::of::<T>());
+        } else {
+            entries.tracked.insert(TypeId::of::<T>(), tracked_hash_of(&value));
+        }
         entries.map.insert(TypeId::of::<T>(), Arc::new(value));
         entries.keyers.insert(TypeId::of::<T>(), keyer::<T>);
         entries.rehash();
@@ -91,11 +121,32 @@ impl AppValues {
         self.entries.style_hash
     }
 
-    /// Feeds every value into `key`, independent of the order they were set in: each value keys its own `MemoKey` (of
-    /// `key`'s view), and the sum of those keys is fed. Returns the bytes the values fed.
+    /// The hash of every value that keys no view, independent of the order they were set in: what a measure keyed on
+    /// a view's version reads of them (`EnvFacts`).
+    pub(crate) fn tracked_hash(&self) -> u64 {
+        self.entries.tracked_hash
+    }
+
+    /// Which value of type `ty` this set holds: the address of its shared entry, 0 where none is set. A scope inside
+    /// another holds the same entry unless it sets the value again.
+    pub(crate) fn entry_of(&self, ty: TypeId) -> usize {
+        self.entries.map.get(&ty).map_or(0, |value| Arc::as_ptr(value).cast::<()>() as usize)
+    }
+
+    /// The hash a run that reads the value of type `ty` records, for a value that keys no view; 0 where none is set (the
+    /// root value) or the value keys views.
+    pub(crate) fn hash_of(&self, ty: TypeId) -> u128 {
+        self.entries.tracked.get(&ty).copied().unwrap_or(0)
+    }
+
+    /// Feeds every value that keys views into `key`, independent of the order they were set in: each value keys its own
+    /// `MemoKey` (of `key`'s view), and the sum of those keys is fed. Returns the bytes the values fed.
     pub(crate) fn key(&self, key: &mut MemoKey) -> usize {
         let (mut sum, mut bytes) = (0u128, 0);
         for (ty, value) in &self.entries.map {
+            if self.entries.tracked.contains_key(ty) {
+                continue;
+            }
             let Some(keyer) = self.entries.keyers.get(ty) else { continue };
             let mut one = key.child();
             one.feed_hash(ty);
@@ -129,6 +180,10 @@ impl AppValues {
             match other.entries.style.get(ty) {
                 Some(hash) => entries.style.insert(*ty, *hash),
                 None => entries.style.remove(ty),
+            };
+            match other.entries.tracked.get(ty) {
+                Some(hash) => entries.tracked.insert(*ty, *hash),
+                None => entries.tracked.remove(ty),
             };
         }
         entries.rehash();

@@ -101,6 +101,9 @@ impl PopupRegion {
 }
 
 impl crate::runtime::env::EnvValue for PopupRegion {
+    // The region's rect changes at every resize step; a run that opens a popup records it.
+    const KEYS_VIEWS: bool = false;
+
     fn root() -> Self {
         PopupRegion(None)
     }

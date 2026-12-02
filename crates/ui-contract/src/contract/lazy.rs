@@ -158,7 +158,7 @@ impl Lazy {
         // Scroll owners with queued moves wake the settled regions holding them, as routed intents do.
         let settled = if memo {
             let moving = crate::contract::steps::scroll_owner::move_targets(&ctx);
-            lazy::settled(&ctx, owner, id, call, view, key, &moving)
+            lazy::settled(&ctx, owner, id, (call, &env.values), view, key, &moving)
         } else {
             None
         };
@@ -173,7 +173,7 @@ impl Lazy {
             let took = place_unit(ui, &env, (shrink, fills), id, rect, rtl);
             let kept = if real {
                 layout_memory::backstop(&ctx, id, size);
-                let kept = lazy::replay_settled(&ctx, id, &shift);
+                let kept = lazy::replay_settled(&ctx, id, &shift, &env.values);
                 if let Some(view) = view {
                     lazy::place(&ctx, &view, id, took);
                 }
@@ -198,7 +198,7 @@ impl Lazy {
         let edits = if run.recording { lazy::edits(&ctx) } else { 0 };
         let seen = if run.recording { crate::runtime::inputs::seen(&ctx) } else { Default::default() };
         if run.recording {
-            open_record(&ctx, audited.is_some());
+            open_record(&ctx, audited.is_some(), &env.values);
         }
         if memo {
             crate::layout::open_view_fill(&ctx, id);
@@ -303,15 +303,15 @@ fn audits(ctx: &egui::Context, real: bool) -> bool {
     }
 }
 
-/// Opens the record around a recording run, an audit run's when `audited`.
-fn open_record(ctx: &egui::Context, audited: bool) {
+/// Opens the record around a recording run shown in a scope with the app values `scope`, an audit run's when `audited`.
+fn open_record(ctx: &egui::Context, audited: bool, scope: &crate::runtime::env::AppValues) {
     #[cfg(feature = "testing")]
     if audited {
-        replay::open_audit(ctx);
+        replay::open_audit(ctx, scope);
         return;
     }
     let _ = audited;
-    replay::open(ctx);
+    replay::open_view(ctx, scope);
 }
 
 /// The flow facts of the body around a child shown under `env` (`Place::flow`). A memoized view's also hold where it
