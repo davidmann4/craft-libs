@@ -104,7 +104,7 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ### egui paste with copied files
 
-- Repinned egui at `c4550042e06a4bb43b2c453464b21e247e295dff` (storytold/egui#103), `craft::egui_fork::REV`. A
+- Repinned egui at `830591d74eadd0ef0185fd93c7df849acc1203c7` (storytold/egui#103), `craft::egui_fork::REV`. A
   paste shortcut whose clipboard holds neither text nor an image (only a file list, as a file copied in Windows
   Explorer, or on Wayland only a `text/uri-list`) now sends an empty `Event::Paste` instead of nothing, so an app can read the files itself
   (storytold/photocraft#21741). Text and image pastes are unchanged; `TextEdit` ignores an empty paste.
