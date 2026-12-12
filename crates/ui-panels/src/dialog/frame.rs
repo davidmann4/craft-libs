@@ -3,8 +3,8 @@
 
 use super::host::DialogResult;
 use crate::contract::{
-    BodyCx, Common, Component, Container, ContainerProps, Cx, EndRegion, FooterRegion, Gap, HeaderRegion, LeastWidth, Pad, Props as _, Role, Scroll,
-    Show as _, ShowContainer as _, WordSetCx as _, WrapWidth,
+    BandFill, BodyCx, Common, Component, Container, ContainerProps, Cx, EndRegion, FooterRegion, Gap, HeaderRegion, LeastWidth, Pad, Props as _,
+    Role, Scroll, Show as _, ShowContainer as _, WordSetCx as _, WrapWidth,
 };
 use crate::contract::{NoValue, Outcome};
 use crate::primitives::IconSpec;
@@ -163,12 +163,18 @@ pub enum DialogHeaderLook {
     /// A title bar: the title row a control high on a band of the hover fill across the dialog's top, a rule under the
     /// band across the dialog's whole width and the row gap before the body: FilmCraft's.
     Band,
+    /// A flat title strip: the title row across the dialog's top edge, on the dialog's own surface with no rule, its
+    /// title the dialog's padding in from the start edge and centred on the close x, which stands unframed in a square
+    /// in the top corner that takes the danger fill under the pointer: PhotoCraft's.
+    Flat,
 }
 
 /// The header region of a dialog shell under the app's [`DialogHeaderLook`]: as `header` is for the ruled look; under
-/// the band look with no rule of the region's own (the band draws its rule across the whole width) and the row gap.
+/// the band look with no rule of the region's own (the band draws its rule across the whole width) and the row gap;
+/// under the flat look on a clear band at the top edge, across the whole width, with no rule and the region gap.
 pub(crate) fn adapt_header(props: &mut ContainerProps, env: &crate::runtime::env::Env) {
-    if env.get::<DialogHeaderLook>() != DialogHeaderLook::Band {
+    let look = env.get::<DialogHeaderLook>();
+    if look == DialogHeaderLook::Ruled {
         return;
     }
     if let Some(header) = props.header.as_mut()
@@ -176,7 +182,15 @@ pub(crate) fn adapt_header(props: &mut ContainerProps, env: &crate::runtime::env
         && header.fill.is_none()
     {
         header.rule = false;
-        header.gap = Some(Gap::Row);
+        if look == DialogHeaderLook::Flat {
+            // A clear band lays the title row across the top edge, the corner included; the body keeps its padding
+            // under it, and the region gap stands where the rule stood.
+            header.fill = Some(BandFill::Clear);
+            header.inset = Pad::None;
+            header.gap = Some(REGION_GAP);
+        } else {
+            header.gap = Some(Gap::Row);
+        }
     }
 }
 
@@ -233,8 +247,11 @@ pub(crate) fn header_in(
         DialogTitleAlign::Start => TitleAlign::Start,
         DialogTitleAlign::Centre => TitleAlign::Centre,
     };
+    // Only a padded shell's header is adapted to the flat strip (`adapt_header`); any other keeps the ruled row.
+    let corner = band.is_some() && crate::runtime::env::Env::of(ui).get::<DialogHeaderLook>() == DialogHeaderLook::Flat;
     let bar = band.is_some_and(|pad| title_band(ui, pad));
-    let mut row = TitleRow::new(cx.label()).strength(HeaderStrength::Heading).level(TITLE_LEVEL).align(align).framed_actions(true).bar(bar);
+    let mut row =
+        TitleRow::new(cx.label()).strength(HeaderStrength::Heading).level(TITLE_LEVEL).align(align).framed_actions(!corner).corner(corner).bar(bar);
     if let Some(icon) = icon {
         row = row.icon(IconSpec::svg(icon.clone())).icon_ink(Ink::Accent);
     }
