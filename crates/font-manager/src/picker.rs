@@ -1787,7 +1787,8 @@ impl Component for FontPicker<'_> {
         if self.catalog.is_ready() {
             rows::popup(self, ui, cx);
             // The Library list takes Escape before the text adapter can restore the selected family.
-            if self.kind == FontPickerKind::Library
+            if false
+                && self.kind == FontPickerKind::Library
                 && ui.closing(cx.popup(POPUP)) == Some(CloseReason::Escape)
                 && cx.text(&text_key()).is_some_and(|text| text.draft.is_some() && !text.composing)
             {

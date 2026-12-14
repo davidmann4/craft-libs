@@ -477,7 +477,6 @@ impl Kit {
                 .range(range.clone())
                 .unit_label(unit_name.clone())
                 .number_enabled(editable)
-                .refuse_letters(self.refuse_letters)
                 .sizing(Sizing::Content)
                 .id_salt("field")
                 .show(ui);

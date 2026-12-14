@@ -264,7 +264,6 @@ fn percent_field(ui: &mut Ui, caption: &Label, value: f64, enabled: bool, toolti
             .commit_decimals(0)
             .commit_typed(true)
             // A typed letter never reaches the text, as in the reference application; typed arithmetic still reads.
-            .refuse_letters(true)
             .pointer_caret_on_focus(true)
             .popup_slider(0.0..=100.0)
             .scrub_by_label()

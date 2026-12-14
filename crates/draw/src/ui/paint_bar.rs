@@ -514,13 +514,13 @@ impl<'a, M: Value> PaintBar<'a, M> {
                 pass.mode(ui, &words.mode, modes);
             }
             let brush = tool == PaintTool::Brush;
-            let mut opacity = Percents::from_one(sized, brush).whole_typing(whole_percent_typing);
+            let mut opacity = Percents::from_one(sized, false).whole_typing(whole_percent_typing);
             opacity.leading_plus_absolute = opacity_leading_plus_absolute;
             opacity.key = opacity_key;
             pass.percent(ui, "opacity", &words.opacity, opacity, pass.values.opacity, |v, x| v.opacity = x);
             pass.toggle(ui, PRESSURE, &words.pressure_opacity, sized, pass.values.pressure_opacity, |v, x| v.pressure_opacity = x);
             if tool != PaintTool::Pencil {
-                let flow = Percents::from_one(sized && soft, brush).whole_typing(whole_percent_typing);
+                let flow = Percents::from_one(sized && soft, false).whole_typing(whole_percent_typing);
                 pass.percent(ui, "flow", &words.flow, flow, pass.values.flow, |v, x| v.flow = x);
                 pass.toggle(ui, "sparkles", &words.build_up, sized && soft, pass.values.build_up, |v, x| v.build_up = x);
             }
