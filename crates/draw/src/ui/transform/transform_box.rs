@@ -151,7 +151,8 @@ pub enum RotateZone {
     Knob,
     /// Only within `points` screen points of the box's sides (PhotoCraft's type box with ⌘ held). The whole outside is
     /// still the box's: a press further out starts nothing and applies nothing, and reaches neither the content under
-    /// the box nor the tool, and the pointer there is the arrow.
+    /// the box nor the tool, and the pointer there is the arrow. It does not limit the strips of
+    /// [`TransformReach::RotateOnly`].
     #[non_exhaustive]
     Border {
         /// The reach outside the sides, in screen points.
@@ -341,8 +342,11 @@ pub enum TransformReach {
     },
     /// [`MoveOnly`](Self::MoveOnly) for a frame that turns instead: a plain press within `points` screen points outside
     /// the frame rotates the box about its reference point. PhotoCraft's paragraph text while it is typed in. It takes
-    /// no press where the content refuses rotating. The pointer over the strips follows the rotate zone, as over the
-    /// plain outside.
+    /// no press where the content refuses rotating. The pointer over the strips follows the rotate zone: the grab
+    /// pointer under [`RotateZone::Knob`], the turn pointer under [`RotateZone::Handle`] and [`RotateZone::Band`], and
+    /// under [`RotateZone::Outside`] what the plain outside shows, the
+    /// [rotate pointer's reach](TransformBox::rotate_pointer_reach) included. [`RotateZone::Border`] does not cut the
+    /// strips short: past its reach a press there still turns the box, and they show the turn pointer.
     #[non_exhaustive]
     RotateOnly {
         /// The reach outside the frame, in screen points.
@@ -1207,7 +1211,8 @@ impl<'a> TransformBox<'a> {
             }
             (BoxDrag::Rotate, BoxPart::Outside) if within_reach == Some(true) => turn(),
             (BoxDrag::Rotate, BoxPart::Outside) if within_reach == Some(false) => CursorIcon::Default.into(),
-            (BoxDrag::Rotate, BoxPart::Outside) if !dragging && !self.rotate_zone.rotates_at(&screen.quad, pointer) => CursorIcon::Default.into(),
+            // Where a press does nothing: past a border zone's reach, which a rotate-only reach's strips have none of.
+            (BoxDrag::Rotate, BoxPart::Outside) if !dragging && !self.outside_rotates_at(&screen.quad, pointer) => CursorIcon::Default.into(),
             (BoxDrag::Rotate, BoxPart::Outside) => {
                 if self.uses_control_bands() {
                     return PaintedCursor::turn(band_turn_direction(&screen.quad.map(pos), pointer)).into();
