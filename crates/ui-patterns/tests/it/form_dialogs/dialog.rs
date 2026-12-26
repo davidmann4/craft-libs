@@ -2033,26 +2033,29 @@ fn ok_over_an_emptied_row_alerts_and_keeps_the_dialog_open() {
         let button = fixture.by_label(label).unwrap_or_else(|| panic!("the {label} button"));
         fixture.click(&button).settle();
     };
-    let enter = |fixture: &mut Fixture, _: &str| {
-        fixture.key(Key::Enter, Modifiers::NONE).settle();
+    let ok = |fixture: &mut Fixture, by_enter: bool| {
+        if by_enter {
+            fixture.key(Key::Enter, Modifiers::NONE).settle();
+        } else {
+            click(fixture, "OK");
+        }
     };
     let alert = || on_dialog(&host, |dialog| dialog.take_range_alert().is_some());
     let answer = || host.borrow_mut().take_keyed::<HostedParamDialog>();
 
-    let ways: [(&str, &dyn Fn(&mut Fixture, &str)); 2] = [("a click", &click), ("Enter", &enter)];
-    for (way, ok) in ways {
+    for (way, by_enter) in [("a click", false), ("Enter", true)] {
         open(&mut fixture);
         empty(&mut fixture, "Bend");
-        ok(&mut fixture, "OK");
+        ok(&mut fixture, by_enter);
         assert!(answer().is_none(), "OK by {way} answers nothing");
         assert_eq!(on_dialog(&host, |dialog| dialog.fields().number("bend")).flatten(), Some(50.0), "{way}: the old value is back");
         assert_eq!((alert(), alert()), (Some(true), Some(false)), "{way}: one alert on the open dialog");
-        ok(&mut fixture, "OK");
+        ok(&mut fixture, by_enter);
         assert!(matches!(answer(), Some((DialogResult::Ok(_), _))), "the next OK by {way} answers");
 
         open(&mut fixture);
         empty(&mut fixture, "Plain");
-        ok(&mut fixture, "OK");
+        ok(&mut fixture, by_enter);
         assert!(matches!(answer(), Some((DialogResult::Ok(_), _))), "OK by {way} over a row without the option answers");
     }
 
