@@ -480,7 +480,11 @@ fn a_recent_glyph_keeps_the_font_it_was_picked_from() {
     let in_grid = fx.by_role(role).into_iter().rfind(named).expect("the grid's cell");
     assert!(in_grid.rect.top() > row.rect.bottom(), "the grid's cell is not the row's");
     fx.click(&in_grid).click(&in_grid).settle();
-    assert_eq!(inserted.borrow().last(), Some(&(GlyphCell::Char('€'), GlyphFont::new("One", "Bold"))));
+    let bold = (GlyphCell::Char('€'), GlyphFont::new("One", "Bold"));
+    assert_eq!(inserted.borrow().last(), Some(&bold));
+    let before = inserted.borrow().len();
+    fx.key(Key::Enter, Modifiers::NONE).settle();
+    assert_eq!(inserted.borrow()[before..], [bold], "Enter takes the glyph that moved to the front of the grid");
 
     let saved = serde_json::to_string(&*settings.borrow()).expect("the settings save");
     let loaded: GlyphsPanelSettings = serde_json::from_str(&saved).expect("and load");

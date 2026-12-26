@@ -8,6 +8,7 @@
 pub(crate) mod stories;
 
 use std::cell::RefCell;
+use std::hash::{DefaultHasher, Hash as _, Hasher as _};
 use std::sync::Arc;
 
 use craft_behavior::{IconId, Selection};
@@ -461,6 +462,16 @@ fn recent_cells(recent: &[RecentGlyph], face: (&str, &str)) -> Vec<(GlyphCell, G
     seen
 }
 
+/// Names the order of the recents. A grid's keyboard lead is a position, so a changed order must set it again from the
+/// selection, which [`follow_recent`] keeps on its glyph.
+fn order_stamp(recent: &[(GlyphCell, GlyphFont)]) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    for (cell, font) in recent {
+        (cell, font.face()).hash(&mut hasher);
+    }
+    hasher.finish()
+}
+
 /// Keeps `selection`, a row of the recents `old`, on its glyph where the glyph now stands in `new`.
 fn follow_recent(selection: &mut Selection<usize>, old: &[(GlyphCell, GlyphFont)], new: &[(GlyphCell, GlyphFont)]) {
     let Some(lead) = selection.lead else { return };
@@ -744,6 +755,7 @@ impl<'a> GlyphsPanel<'a> {
             Text::new(words.recent.clone()).show(ui);
             let recent = recent_cells(&state.recent, face);
             let recent_chars: Vec<GlyphCell> = recent.iter().map(|(cell, _)| *cell).collect();
+            let order = order_stamp(&recent);
             let plain = CellInfo::default();
             let mut marked = cx.memory::<Marked>().clone();
             let mut activated: Option<(GlyphCell, GlyphFont)> = None;
@@ -753,6 +765,7 @@ impl<'a> GlyphsPanel<'a> {
                 .caption(CaptionPlace::None)
                 .select(SelectMode::Single)
                 .selection(Bind::bound(&mut marked.recent))
+                .rows_stamp(order)
                 .sizing(craft_ui::contract::Sizing::FillWidth)
                 .surface(SurfaceKind::Sunken)
                 .pad(Pad::Control)
@@ -802,7 +815,8 @@ impl<'a> GlyphsPanel<'a> {
                         .zoom(GridZoom::Fixed(size))
                         .caption(CaptionPlace::None)
                         .select(SelectMode::Single)
-                        .selection(Bind::bound(&mut marked.selection));
+                        .selection(Bind::bound(&mut marked.selection))
+                        .rows_stamp(if shows_recent { order } else { 0 });
                     if let Some(at) = reveal_cell.and_then(index_of) {
                         grid = grid.reveal(at);
                     }
